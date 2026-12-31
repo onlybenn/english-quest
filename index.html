@@ -608,7 +608,7 @@ const EQ_BUDDY_LINES={
    4) Intonasi dibentuk per frasa: tempo, nada, dan jeda diatur seperti pembicara sungguhan
    ============================================================ */
 const EQ_VOICE=(function(){
- const hasTTS='speechSynthesis' in window&&!!window.SpeechSynthesisUtterance;
+ const hasTTS=!!window.speechSynthesis&&!!window.SpeechSynthesisUtterance;
  const synth=hasTTS?window.speechSynthesis:null;
  if(synth)try{synth.getVoices()}catch(e){}
 
@@ -717,7 +717,7 @@ const EQ_VOICE=(function(){
 
  /* ---------- Mulai bicara ---------- */
  function speak(who){
-  if(!hasTTS){toast('Fitur suara belum didukung browser ini.');return}
+  if(!hasTTS){if(window.eqTtsHelp)eqTtsHelp();else toast('Fitur suara belum didukung browser ini.');return}
   if(!PROFILE[who])return;
   if(playing===who){stop();return}       // tap lagi = berhenti
   stop();
@@ -749,7 +749,7 @@ const EQ_VOICE=(function(){
     u.onerror=e=>{
      if(my!==token)return;
      if(e&&/interrupted|canceled/i.test(String(e.error)))return;
-     stop();toast('Suara tidak tersedia. Coba Chrome atau Edge.');
+     stop();if(window.eqTtsHelp)eqTtsHelp();else toast('Suara tidak tersedia. Coba Chrome atau Edge.');
     };
     u.onend=()=>{if(my!==token)return;timer=setTimeout(next,seg[3])};
     synth.speak(u);
@@ -1216,10 +1216,105 @@ function xp(n,msg){const l=lvl();S.xp=Math.max(0,S.xp+n);S.act[today()]=Math.max
 const head=()=>$('#chip').textContent=`⭐ ${nf(S.xp)} XP · 🔥 ${streak()}`;
 var PKC=null,PKCT=null;let FQ=[],fx={};let tab='dash',vf=0,recs={},mr=null,Q=null,fs={},bi=0,bp=[],bw=[],bst=null,btry=0,bfirst=0,bdn={},bgx={},bend=false;
 const sh=a=>a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-function speak(t,r){if(!('speechSynthesis' in window)){alert('Browser Anda belum mendukung suara (Text-to-Speech).');return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=r;speechSynthesis.speak(u)}
-function rec(id,b){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){alert('Browser Anda belum mendukung perekaman suara. Coba Chrome, Edge, atau Safari terbaru lewat HTTPS.');return}
+/* ===== v99.23: suara (TTS) tahan browser bawaan aplikasi =====
+   Keluhan calon pengguna 31 Des 2026: tombol suara di Lesson vokal memunculkan
+   alert bawaan "Browser Anda belum mendukung suara (Text-to-Speech)".
+   Akar masalah: speak() lama langsung alert() bila speechSynthesis tidak ada
+   (webview WhatsApp/Facebook/Instagram), dan tidak menunggu getVoices() yang
+   sering kosong sesaat di Android. Sekarang:
+   1) tunggu voiceschanged (maks 1,2 dtk), lalu tetap coba bicara;
+   2) awasi onstart/onerror — gagal diam-diam tidak lagi dibiarkan;
+   3) kata tunggal dicoba putar dari audio pelafalan terbuka (Wikimedia
+      Commons/Wiktionary, lisensi CC) sebagai cadangan;
+   4) bila tetap tidak bisa, tampil banner ramah di dalam aplikasi (tanpa
+      alert) berisi cara membuka di Chrome/Safari + tombol salin tautan. */
+const eqInAppBrowser=()=>/FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Line\/|MicroMessenger|; wv\)/i.test(navigator.userAgent||'');
+function eqHelpBanner(title,body,copy){
+ let el=document.getElementById('eq-help-banner');
+ if(!el){el=document.createElement('div');el.id='eq-help-banner';el.setAttribute('role','alert');
+  el.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);max-width:560px;margin:0 auto;z-index:80;background:var(--c,#fff);color:var(--t,#14121c);border:2px solid var(--ink,#14121c);border-radius:20px;box-shadow:0 5px 0 var(--ink,#14121c);padding:14px 16px;font-size:.92rem;line-height:1.55';
+  document.body.appendChild(el)}
+ el.innerHTML='';
+ const h=document.createElement('b');h.style.cssText='display:block;font-size:1rem;margin-bottom:4px';h.textContent=title;el.appendChild(h);
+ const d=document.createElement('div');d.textContent=body;el.appendChild(d);
+ const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';
+ if(copy!==false){const b=document.createElement('button');b.type='button';b.textContent='📋 Salin tautan';
+  b.style.cssText='flex:1;min-width:140px;font:inherit;font-weight:900;border:2px solid #14121c;border-radius:999px;padding:10px;background:var(--lime,#d9f24a);color:#14121c;cursor:pointer';
+  b.onclick=()=>eqCopyLink(b);row.appendChild(b)}
+ const x=document.createElement('button');x.type='button';x.textContent='Tutup';
+ x.style.cssText='font:inherit;font-weight:800;border:2px solid var(--b,#d8d2ea);border-radius:999px;padding:10px 18px;background:transparent;color:inherit;cursor:pointer';
+ x.onclick=()=>el.remove();row.appendChild(x);el.appendChild(row);
+}
+function eqCopyLink(btn){
+ const url=location.href,done=()=>{btn.textContent='✅ Tautan tersalin';toast('Tautan tersalin — tempel di Chrome/Safari 📋')};
+ const fallback=()=>{try{const ta=document.createElement('textarea');ta.value=url;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();done()}catch(e){toast('Salin manual: '+url)}};
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(done).catch(fallback);else fallback();
+}
+function eqTtsHelp(extra){
+ const inApp=eqInAppBrowser();
+ eqHelpBanner('🔊 Suara belum bisa diputar di browser ini',
+  (extra?extra+' ':'')+(inApp
+   ?'Kamu sepertinya membuka English Quest dari dalam aplikasi (WhatsApp/Facebook/Instagram), dan browser bawaan aplikasi sering tidak mendukung suara. Ketuk menu ⋮ atau tombol bagikan, lalu pilih “Buka di Chrome” (Android) / “Buka di Safari” (iPhone). Atau salin tautan ini dan tempel di Chrome/Safari — tombol suaranya langsung berfungsi.'
+   :'Browser ini belum mendukung suara (Text-to-Speech). Buka English Quest di Chrome (Android) atau Safari (iPhone) agar tombol suara berfungsi. Salin tautan ini lalu tempel di browser tersebut.'));
+}
+window.eqTtsHelp=eqTtsHelp;
+function eqVoicesReady(cb,timeout){
+ if(!window.speechSynthesis){cb([]);return}
+ let vs=[];try{vs=speechSynthesis.getVoices()||[]}catch(e){}
+ if(vs.length){cb(vs);return}
+ let done=false;
+ const go=()=>{if(done)return;done=true;try{speechSynthesis.removeEventListener('voiceschanged',go)}catch(e){}let v=[];try{v=speechSynthesis.getVoices()||[]}catch(e){}cb(v)};
+ try{speechSynthesis.addEventListener('voiceschanged',go)}catch(e){try{speechSynthesis.onvoiceschanged=go}catch(_){}}
+ setTimeout(go,timeout||1200);
+}
+const eqWordAudioCache={};let eqWordAudioCredited=false;
+async function eqWordAudio(text,rate){
+ const w=String(text||'').trim().toLowerCase();
+ if(!/^[a-z][a-z'’-]*$/.test(w))return false; /* cadangan hanya untuk kata tunggal */
+ const key=w.replace(/['’-]/g,'');
+ if(eqWordAudioCache[key]===null)return false;
+ /* Audio pelafalan terbuka Wikimedia Commons/Wiktionary (lisensi CC),
+    tanpa API key dan tanpa fetch/CORS: cukup elemen Audio. Urutan US -> UK. */
+ const urls=eqWordAudioCache[key]?[eqWordAudioCache[key]]
+  :['En-us-','En-uk-','En-'].map(pre=>'https://commons.wikimedia.org/wiki/Special:FilePath/'+pre+encodeURIComponent(key)+'.ogg');
+ for(const url of urls){
+  try{
+   const au=new Audio(url);au.playbackRate=rate&&rate<1?.75:1;
+   await au.play();
+   eqWordAudioCache[key]=url;
+   if(!eqWordAudioCredited){eqWordAudioCredited=true;toast('🔊 Audio kata cadangan dari Wiktionary')}
+   return true;
+  }catch(e){/* coba varian berikutnya */}
+ }
+ eqWordAudioCache[key]=null;
+ return false;
+}
+let eqSpeakTok=0;
+function speak(t,r){
+ const text=String(t||'').trim();if(!text)return;
+ const tok=++eqSpeakTok,rate=+r||1;
+ const fail=async()=>{if(tok!==eqSpeakTok)return;if(await eqWordAudio(text,rate))return;if(tok===eqSpeakTok)eqTtsHelp()};
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){fail();return}
+ eqVoicesReady(voices=>{
+  if(tok!==eqSpeakTok)return;
+  try{
+   speechSynthesis.cancel();
+   const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=rate;
+   const v=voices.find(v=>/^en[-_]US/i.test(v.lang))||voices.find(v=>/^en/i.test(v.lang));
+   if(v){try{u.voice=v}catch(e){}u.lang=v.lang}
+   let started=false,settled=false;
+   u.onstart=()=>{started=true};
+   u.onerror=e=>{if(settled)return;settled=true;if(e&&/interrupted|canceled/i.test(String(e.error||'')))return;fail()};
+   try{speechSynthesis.resume()}catch(e){}
+   setTimeout(()=>{if(tok!==eqSpeakTok)return;try{speechSynthesis.speak(u)}catch(e){if(!settled){settled=true;fail()}}},60);
+   /* sebagian webview menerima speak() tapi tidak pernah bersuara */
+   setTimeout(()=>{if(tok===eqSpeakTok&&!started&&!settled&&!speechSynthesis.speaking&&!speechSynthesis.pending){settled=true;fail()}},2000);
+  }catch(e){fail()}
+ });
+}
+function rec(id,b){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){eqHelpBanner('🎙 Rekam suara belum didukung di browser ini','Browser bawaan aplikasi (WhatsApp/Facebook/Instagram) biasanya tidak bisa merekam. Buka English Quest di Chrome (Android) atau Safari (iPhone) lewat tautan ini agar fitur rekam suara berfungsi.');return}
 if(mr&&mr.state=='recording'){mr.stop();return}
-navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{const ch=[];mr=new MediaRecorder(s);mr._stream=s;mr.ondataavailable=e=>ch.push(e.data);mr.onstop=()=>{s.getTracks().forEach(t=>t.stop());const blob=new Blob(ch,{type:mr.mimeType||'audio/webm'});recs[id]=URL.createObjectURL(blob);b.textContent='🎙 Rekam';document.querySelectorAll('[data-a=play]').forEach(p=>{if(p.dataset.id==id)p.disabled=false});if(window.eqRecUpload)eqRecUpload(id,blob)};mr.start();b.textContent='⏹ Stop';setTimeout(()=>{if(mr&&mr.state=='recording')mr.stop()},30000)}).catch(()=>alert('Izin mikrofon ditolak atau mikrofon tidak tersedia. Aktifkan izin mikrofon di pengaturan browser.'))}
+navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{const ch=[];mr=new MediaRecorder(s);mr._stream=s;mr.ondataavailable=e=>ch.push(e.data);mr.onstop=()=>{s.getTracks().forEach(t=>t.stop());const blob=new Blob(ch,{type:mr.mimeType||'audio/webm'});recs[id]=URL.createObjectURL(blob);b.textContent='🎙 Rekam';document.querySelectorAll('[data-a=play]').forEach(p=>{if(p.dataset.id==id)p.disabled=false});if(window.eqRecUpload)eqRecUpload(id,blob)};mr.start();b.textContent='⏹ Stop';setTimeout(()=>{if(mr&&mr.state=='recording')mr.stop()},30000)}).catch(()=>eqHelpBanner('🎙 Izin mikrofon belum diberikan','Aktifkan izin mikrofon untuk situs ini di pengaturan browser, lalu coba rekam lagi.',false))}
 function stopRec(){try{if(mr&&mr.state=='recording')mr.stop()}catch(e){}try{if(mr&&mr._stream)mr._stream.getTracks().forEach(t=>t.stop())}catch(e){}}
 const bn=(a,t,l,x)=>`<button class="bt ${x&&x.c||''}" data-a="${a}" data-t="${esc(t||'')}" data-r="${x&&x.r||''}" data-id="${x&&x.id||''}" ${x&&x.d?'disabled':''}>${l}</button>`;
 const ctl=(t,id)=>!t||!String(t).trim()?'':`<div class="flex flex-wrap gap-1.5 mt-2">${bn('s',t,'🔊 1.0x',{r:1})}${bn('s',t,'🐢 0.7x',{r:.7})}${bn('rec','','🎙 Rekam',{id})}${bn('play','','▶ Rekamanku',{id,d:!recs[id]&&!(window.EQ97&&EQ97.session&&EQ97.session.user)})}</div>`;
@@ -2627,7 +2722,7 @@ function pkFinish(){clearInterval(PKT);pkClearSession();PK.phase='result';const 
  try{const _tx=eq96ToeflXP(PK.p,PK.seq,PK.res);PK.xpEarned=_tx.xp;PK.xpNote=_tx.note}catch(e){}save()}
 function pkSplit(text){const out=[];(text.match(/[^.!?]+[.!?]*\s*/g)||[text]).forEach(s=>{const l=out[out.length-1];if(l&&(l+s).length<170)out[out.length-1]=l+s;else out.push(s)});return out}
 function pkPlay(g,rate,done){
- if(!('speechSynthesis'in window)){alert('Browser Anda belum mendukung suara (Text-to-Speech). Coba Chrome, Edge, atau Safari terbaru.');return}
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){eqTtsHelp('Audio listening TOEFL butuh suara browser.');return}
  lstop();const tok=LTOK;LPLAYING=true;const b=document.getElementById('lpb');if(b)b.textContent='■ Hentikan';
  const parts=g.tr.flatMap(([who,text])=>pkSplit(text).map(t=>[who,t.trim()])).filter(x=>x[1]);
  const run=()=>{if(tok!==LTOK)return;let i=0;
@@ -2636,10 +2731,10 @@ function pkPlay(g,rate,done){
    const [who,text]=parts[i++],u=new SpeechSynthesisUtterance(text),v=lpick(who);
    u.lang='en-US';if(v)u.voice=v;u.rate=(who=='N'?1:rate);u.pitch=who=='M'?.8:who=='F'?1.15:1;u.volume=1;
    u.onend=()=>setTimeout(next,who=='N'?350:300);
-   u.onerror=e=>{if(tok!==LTOK)return;if(e&&e.error&&/not-allowed|synthesis-failed|audio-busy/.test(e.error)){lstop();toast('Suara tidak bisa diputar. Cek volume & izin suara browser.')}else next()};
+   u.onerror=e=>{if(tok!==LTOK)return;if(e&&e.error&&/not-allowed|synthesis-failed|audio-busy/.test(e.error)){lstop();eqTtsHelp('Audio listening TOEFL gagal diputar. Cek juga volume dan izin suara browser.')}else next()};
    speechSynthesis.speak(u)};
   next()};
- if(!lvoices().length&&speechSynthesis.onvoiceschanged!==undefined){let ok=false;const go=()=>{if(ok)return;ok=true;speechSynthesis.onvoiceschanged=null;run()};speechSynthesis.onvoiceschanged=go;setTimeout(go,700)}else run()}
+ eqVoicesReady(()=>run(),1200)}
 function pkAutoPlay(){/* audio tidak lagi diputar otomatis: menunggu tombol Mulai audio */} function pkClock(){if(!PK||!PK.endAt)return'--:--';const l=Math.max(0,PK.endAt-Date.now());return String(Math.floor(l/60000)).padStart(2,'0')+':'+String(Math.floor(l%60000/1000)).padStart(2,'0')}
 function pkErr(q,o){const t=q.replace(/^Identify the incorrect part:\s*/,''),m=[];o.forEach((x,j)=>{const i=t.indexOf(x);if(i>=0)m.push([i,x,j])});m.sort((a,b)=>a[0]-b[0]);let out='',p=0;m.forEach(([i,x,j])=>{if(i<p)return;out+=he(t.slice(p,i))+`<u class="pku">${he(x)}<sup>${String.fromCharCode(65+j)}</sup></u>`;p=i+x.length});return out+he(t.slice(p))}
 function pkQText(it){return /Error/i.test(it.cat||'')?'<div class="text-xs m mb-1">Pilih bagian yang salah (bergaris bawah).</div>'+pkErr(it.q,it.o):he(it.q)}
